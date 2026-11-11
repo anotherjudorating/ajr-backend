@@ -10,6 +10,7 @@ from sqlmodel import Session
 from ajr.core.db import engine
 from ajr.core.job_run import job_run
 from ajr.core.models import Athlete, Competition, Contest, Country, WrlRanking
+from ajr.rating import glicko2
 from ajr.rating.job import run_rating
 from ajr.rating.snapshot import refresh_snapshot
 
@@ -437,6 +438,15 @@ def test_contest():
     assert contest["blue_score_before"] < contest["blue_rating_before"]
     assert contest["blue_win_probability"] + contest["white_win_probability"] == pytest.approx(1)
     assert contest["blue_family_name"] == "NAME1"
+    # the exact state before: Glicko-2 from it gives the change the page shows
+    blue, white = (contest[f"{side}_glicko"] for side in ("blue", "white"))
+    after = glicko2.update(
+        glicko2.Rating(blue["skill"], blue["rd"], blue["volatility"]),
+        [(glicko2.Rating(white["skill"], white["rd"], white["volatility"]), 1.0)],
+        0.5,
+    )
+    assert round(after.rating) == contest["blue_rating_after"]
+    assert round(after.rd) == contest["blue_rd_after"]
 
 
 def test_contest_not_found():
