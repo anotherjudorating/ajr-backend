@@ -191,10 +191,15 @@ def test_an_old_formulas_archive_stays_90_days(monkeypatch):
     assert "archive/older/rating_history.csv.gz" not in bucket.objects
 
 
+def last_monday() -> date:
+    """The last Monday, not the module's fixed day, for the tests that rate add_data:
+    it dates its contests from the real today, and a fixed day drifts away from them as
+    the weeks pass."""
+    return date.today() - timedelta(days=date.today().weekday())
+
+
 def test_publish_writes_every_athletes_places_and_a_week_later_only_whats_new(monkeypatch):
-    # the last Monday, not the module's fixed day: add_data dates its contests from the
-    # real today, and a fixed day drifts away from them as the weeks pass
-    today = date.today() - timedelta(days=date.today().weekday())
+    today = last_monday()
     add_data()
     run_rating()
     monkeypatch.setattr(tables, "FIRST_DAY", today - timedelta(days=21))
@@ -236,16 +241,17 @@ def test_publish_writes_every_athletes_places_and_a_week_later_only_whats_new(mo
 
 
 def test_publish_writes_the_nations_weeks_from_the_mixed_table(monkeypatch):
+    today = last_monday()
     add_data()
     run_rating()
-    monkeypatch.setattr(tables, "FIRST_DAY", TODAY - timedelta(days=21))
+    monkeypatch.setattr(tables, "FIRST_DAY", today - timedelta(days=21))
     bucket = MemoryBucket()
 
     with connection() as c:
-        tables.publish(c, bucket, today=TODAY)
+        tables.publish(c, bucket, today=today)
 
     version = json.loads(bucket.objects["manifest.json"])["version"]
-    monday = tables.days_between(tables.FIRST_DAY, TODAY - timedelta(days=1))[-1]
+    monday = tables.days_between(tables.FIRST_DAY, today - timedelta(days=1))[-1]
     with connection() as c:
         query = "select country, place, rating from api.teams('mixed', %s)"
         mixed = c.execute(query, [monday]).fetchall()
@@ -268,12 +274,13 @@ def test_merge_places_replaces_the_weeks_from_start_and_trims_absent_ones():
 
 
 def test_places_never_written_come_on_a_run_with_no_day(monkeypatch):
+    today = last_monday()
     add_data()
     run_rating()
-    monkeypatch.setattr(tables, "FIRST_DAY", TODAY - timedelta(days=21))
+    monkeypatch.setattr(tables, "FIRST_DAY", today - timedelta(days=21))
     bucket = MemoryBucket()
     with connection() as c:
-        tables.publish(c, bucket, today=TODAY)
+        tables.publish(c, bucket, today=today)
     version = json.loads(bucket.objects["manifest.json"])["version"]
     # a bucket from before the places (the release that brought them on a Monday)
     for key in [k for k in bucket.objects if k.startswith("places/")]:
@@ -282,7 +289,7 @@ def test_places_never_written_come_on_a_run_with_no_day(monkeypatch):
         c.execute(text("update ajr.tables_export set pending_from = null, places_version = null"))
 
     with connection() as c:
-        result = tables.publish(c, bucket, today=TODAY)
+        result = tables.publish(c, bucket, today=today)
 
     assert result.plan.days == []
     assert tables.places_state_key(version) in bucket.objects
