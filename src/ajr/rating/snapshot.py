@@ -360,11 +360,15 @@ ATHLETE_COMPETITION = text("""
         join ajr.contest ct on ct.id = f.contest_id
         where ct.weight is not null
     ),
+    -- a bracket with one final, or one under way: its bronze contests come first, so
+    -- a bronze is shown before the final is fought (a tournament's day ends with them)
     one_final as (
-        select competition_id, weight
+        select competition_id, weight, count(*) filter (where round_name = 'Final') as finals
         from ajr.contest
         group by competition_id, weight
         having count(*) filter (where round_name = 'Final') = 1
+            or (count(*) filter (where round_name = 'Final') = 0
+                and count(*) filter (where round_name = 'Bronze') > 0)
     ),
     by_athlete as (
         select athlete_id, competition_id, weight,
@@ -390,6 +394,10 @@ ATHLETE_COMPETITION = text("""
     -- read one table; a rename or a new nation comes with the next run
     select b.athlete_id, b.competition_id, b.weight,
            case when o.weight is not null
+                     -- before the final, a semi-final or quarter-final lost still has
+                     -- its bronze or repechage contest to come: no result yet
+                     and not (o.finals = 0 and not b.last_won
+                              and b.last_round in ('Semi-Final', 'Quarter-Final'))
                 then ajr.result_label(b.last_round, b.last_won, b.last_stage) end,
            round(b.score_before), round(b.score_after), b.contests, b.wins, b.contests_before,
            a.family_name, a.given_name, a.gender, co.ioc

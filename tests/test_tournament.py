@@ -2,9 +2,13 @@
 
 import pytest
 from sqlalchemy import text
+from sqlmodel import Session
 
 from ajr.core.db import engine
-from tests.test_api import add_data, add_moves, call
+from ajr.core.job_run import job_run
+from ajr.core.models import Competition, Contest
+from ajr.rating.job import run_rating
+from tests.test_api import TODAY, add_data, add_moves, call
 
 pytestmark = pytest.mark.usefixtures("clean_db")
 
@@ -31,6 +35,35 @@ def test_competition_results():
     gold = rows[0]
     assert (gold["contests"], gold["wins"]) == (2, 2)
     assert gold["score_after"] > gold["score_before"]
+
+
+def test_a_bronze_is_shown_before_the_final():
+    """A weight under way: its bronze contests are fought before the final. The bronze
+    and the 5th place are results at once; a semi-final lost with its bronze contest
+    still to come, and the finalists, are not."""
+    add_data()
+    add_moves()
+    with Session(engine) as session:
+        session.add(Competition(id=50, name="Under way", date_from=TODAY))
+        session.flush()
+        session.add_all(
+            [
+                Contest(id=501, competition_id=50, blue_id=6, white_id=2, winner_id=6,
+                        weight="-73", round=1, round_name="Semi-Final"),
+                Contest(id=502, competition_id=50, blue_id=4, white_id=3, winner_id=4,
+                        weight="-73", round=1, round_name="Semi-Final"),
+                Contest(id=503, competition_id=50, blue_id=2, white_id=1, winner_id=2,
+                        weight="-73", round=0, round_name="Bronze"),
+            ]
+        )  # fmt: skip
+        session.commit()
+    with job_run("rating"):
+        run_rating(full=True)
+
+    rows = call("select * from api.competition_results(50)")
+
+    results = {row["athlete_id"]: row["result"] for row in rows}
+    assert results == {2: "bronze", 1: "5th", 3: None, 4: None, 6: None}
 
 
 def test_competition_contests():
