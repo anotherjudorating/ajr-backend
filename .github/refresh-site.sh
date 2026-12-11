@@ -4,13 +4,16 @@
 # site's pages (www only: data.<domain> keeps its own, every miss there is a billed R2
 # read), which holds a page's HTML for hours (ajr-web/infra, the cache rules). Without
 # a secret (a fork, or before it is set up) that part is skipped.
+# The site is told on Render's own address, not through Cloudflare: the zone's Bot Fight
+# Mode blocks GitHub's runners and has no exceptions on the free plan (ajr-web
+# src/proxy.ts lets /api/revalidate through there; it asks for the secret).
 set -e
 if [ -z "$REVALIDATE_SECRET" ]; then
   echo "::notice::REVALIDATE_SECRET is not set: the site refreshes on its own within a week"
 else
   curl -fsS --retry 3 --retry-all-errors -X POST \
     -H "Authorization: Bearer $REVALIDATE_SECRET" \
-    "${SITE_URL:-https://www.anotherjudorating.com}/api/revalidate"
+    "${SITE_URL:-https://ajr-web.onrender.com}/api/revalidate"
   echo
 fi
 if [ -z "$CLOUDFLARE_PURGE_TOKEN" ] || [ -z "$CLOUDFLARE_ZONE_ID" ]; then
