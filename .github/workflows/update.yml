@@ -85,7 +85,7 @@ jobs:
         run: |
           # a throwaway database: no need to survive a crash, so fast writes
           docker run -d --name db -p 5432:5432 -e POSTGRES_PASSWORD=postgres \
-            -v "$PWD:/work" postgres:17 \
+            -v "$PWD:/work" public.ecr.aws/docker/library/postgres:17 \
             -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
             -c shared_buffers=2GB -c work_mem=64MB -c maintenance_work_mem=512MB -c jit=off
           # over TCP: the image's first start runs a temporary server on the socket only to
