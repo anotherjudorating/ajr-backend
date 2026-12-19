@@ -83,6 +83,8 @@ jobs:
 
       - name: Postgres for the copy
         run: |
+          # pull first, a few tries: a dropped connection to the registry failed a run (2026-12-19)
+          for i in 1 2 3; do docker pull -q public.ecr.aws/docker/library/postgres:17 && break; [ $i -lt 3 ] || exit 1; sleep 10; done
           # a throwaway database: no need to survive a crash, so fast writes
           docker run -d --name db -p 5432:5432 -e POSTGRES_PASSWORD=postgres \
             -v "$PWD:/work" public.ecr.aws/docker/library/postgres:17 \
