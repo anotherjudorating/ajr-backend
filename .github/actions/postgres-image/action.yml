@@ -1,0 +1,41 @@
+name: Postgres image
+description: The postgres:17 image from the Actions cache, pulled anew once a month
+
+# ECR Public limits anonymous pulls per IP address, which GitHub's runners share:
+# "Data limit exceeded" failed about one update run in twenty (2026-12-20..25). Not a
+# service container: GitHub pulls those before any step, so without the cache.
+
+outputs:
+  image:
+    description: The image's name, for docker run
+    value: ${{ steps.names.outputs.image }}
+
+runs:
+  using: composite
+  steps:
+    - name: The image and this month's key
+      id: names
+      shell: bash
+      run: |
+        echo "image=public.ecr.aws/docker/library/postgres:17" >> "$GITHUB_OUTPUT"
+        echo "key=postgres-17-$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+    - name: The cached image
+      id: cached
+      uses: actions/cache/restore@v6
+      with:
+        path: postgres-image.tar
+        key: ${{ steps.names.outputs.key }}
+        restore-keys: postgres-17-
+    - name: Load it, or pull it
+      id: pull
+      shell: bash
+      env:
+        IMAGE: ${{ steps.names.outputs.image }}
+        THIS_MONTHS: ${{ steps.cached.outputs.cache-hit }}
+      run: '"$GITHUB_ACTION_PATH/image.sh"'
+    - name: Cache the pulled image
+      if: steps.pull.outputs.pulled == 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: postgres-image.tar
+        key: ${{ steps.names.outputs.key }}

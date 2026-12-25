@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# The Postgres image $IMAGE for the update job (.github/workflows/update.yml), from
-# postgres-image.tar, which the workflow restores from the Actions cache.
+# The Postgres image $IMAGE from postgres-image.tar, which action.yml restores from
+# the Actions cache.
 #
 # $THIS_MONTHS is "true" when that file is this month's: load it, nothing to pull.
-# Otherwise pull the image and write the file anew (pulled=true: the workflow caches
+# Otherwise pull the image and write the file anew (pulled=true: action.yml caches
 # it); if the registry refuses, an earlier month's file will do until the next run.
 set -e
 FILE=postgres-image.tar

@@ -11,22 +11,20 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:17  # same major version as Supabase
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v7
+      - name: The Postgres image
+        id: image
+        uses: ./.github/actions/postgres-image
+      - name: Postgres # the same major version as Supabase
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          docker run -d --name db -p 5432:5432 -e POSTGRES_PASSWORD=postgres "$IMAGE"
+          # over TCP: not the image's temporary server of its first start (socket only)
+          timeout 60 sh -c 'until docker exec db pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
       - run: uv run ruff check src tests
