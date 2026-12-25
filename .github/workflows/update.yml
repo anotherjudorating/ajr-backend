@@ -1,4 +1,7 @@
 name: Update data
+# Alert tells the 15-minute runs (titled just "Update data") from the nightly and
+# weekly ones by this title (alert.yml).
+run-name: "Update data${{ inputs.check && ' (weekly check)' || (inputs.full || inputs.full_rating) && ' (from scratch)' || '' }}"
 
 # Each run: new data from judobase, the rating from the first competition whose
 # results changed, today's tables. Started by hand or by the Cloudflare Worker
@@ -69,6 +72,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/postgres
       PRODUCTION_DATABASE_URL: ${{ secrets.DATABASE_URL }}
       COPY: working-copy.dump
+      IMAGE: public.ecr.aws/docker/library/postgres:17
     steps:
       - uses: actions/checkout@v7
         with:
@@ -77,17 +81,40 @@ jobs:
         run: |
           git checkout "$(git describe --tags --abbrev=0)"
           # this workflow's scripts as on main (the release may predate them)
-          git checkout "$GITHUB_SHA" -- .github/working-copy.sh .github/refresh-site.sh
+          git checkout "$GITHUB_SHA" -- .github/working-copy.sh .github/refresh-site.sh .github/postgres-image.sh
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
 
+      # The image comes from the Actions cache, pulled anew once a month (the key):
+      # ECR Public limits anonymous pulls per IP address, which GitHub's runners share,
+      # and "Data limit exceeded" failed about one run in twenty (2026-12-20..25).
+      - name: This month's key of the Postgres image
+        id: month
+        run: echo "key=postgres-17-$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: The cached Postgres image
+        id: image
+        uses: actions/cache/restore@v6
+        with:
+          path: postgres-image.tar
+          key: ${{ steps.month.outputs.key }}
+          restore-keys: postgres-17-
+      - name: Load the Postgres image, or pull it
+        id: pull
+        env:
+          THIS_MONTHS: ${{ steps.image.outputs.cache-hit }}
+        run: .github/postgres-image.sh
+      - name: Cache the pulled image
+        if: steps.pull.outputs.pulled == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: postgres-image.tar
+          key: ${{ steps.month.outputs.key }}
+
       - name: Postgres for the copy
         run: |
-          # pull first, a few tries: a dropped connection to the registry failed a run (2026-12-19)
-          for i in 1 2 3; do docker pull -q public.ecr.aws/docker/library/postgres:17 && break; [ $i -lt 3 ] || exit 1; sleep 10; done
           # a throwaway database: no need to survive a crash, so fast writes
           docker run -d --name db -p 5432:5432 -e POSTGRES_PASSWORD=postgres \
-            -v "$PWD:/work" public.ecr.aws/docker/library/postgres:17 \
+            -v "$PWD:/work" "$IMAGE" \
             -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
             -c shared_buffers=2GB -c work_mem=64MB -c maintenance_work_mem=512MB -c jit=off
           # over TCP: the image's first start runs a temporary server on the socket only to

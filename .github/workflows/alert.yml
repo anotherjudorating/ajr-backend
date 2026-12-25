@@ -2,7 +2,10 @@ name: Alert
 
 # A failed run of a production workflow opens an issue "<workflow> is failing" (a
 # later failure comments on it), so the failure reaches whoever watches the
-# repository; the next successful run closes it. Cancelled runs (one waiting for
+# repository; the next successful run closes it. A 15-minute run of Update data opens
+# one only if the run before it failed too: the next one makes up for a single failure.
+# Its nightly and weekly runs (their title says so, update.yml) open one at once, as
+# the next 15-minute run does not repeat their work. Cancelled runs (one waiting for
 # another under the same concurrency group) are neither.
 on:
   workflow_run:
@@ -10,6 +13,7 @@ on:
     types: [completed]
 
 permissions:
+  actions: read # the run before
   issues: write
 
 jobs:
@@ -23,6 +27,8 @@ jobs:
       TITLE: ${{ github.event.workflow_run.name }} is failing
       RUN: ${{ github.event.workflow_run.html_url }}
       CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_TITLE: ${{ github.event.workflow_run.display_title }}
     steps:
       - name: Open, comment or close the issue
         run: |
@@ -31,6 +37,14 @@ jobs:
           if [ "$CONCLUSION" = success ]; then
             [ -z "$issue" ] || gh issue close "$issue" --comment "Passed again: $RUN"
           elif [ -z "$issue" ]; then
+            if [ "$RUN_TITLE" = "Update data" ]; then
+              previous=$(gh run list --workflow update.yml --limit 20 --json databaseId,conclusion \
+                         --jq "map(select(.databaseId < $RUN_ID and (.conclusion | IN(\"success\", \"failure\", \"timed_out\")))) | .[0].conclusion // empty")
+              if [ "$previous" = success ]; then
+                echo "The run before passed: no issue for a single failure"
+                exit 0
+              fi
+            fi
             gh issue create --title "$TITLE" \
               --body "The run $RUN ended: $CONCLUSION. Its log says which step; the step's error is also in the job_run table."
           else
