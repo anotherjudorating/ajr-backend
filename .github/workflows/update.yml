@@ -1,4 +1,7 @@
 name: Update data
+# Alert tells the 15-minute runs (titled just "Update data") from the nightly and
+# weekly ones by this title (alert.yml).
+run-name: "Update data${{ inputs.check && ' (weekly check)' || (inputs.full || inputs.full_rating) && ' (from scratch)' || '' }}"
 
 # Each run: new data from judobase, the rating from the first competition whose
 # results changed, today's tables. Started by hand or by the Cloudflare Worker
@@ -77,17 +80,20 @@ jobs:
         run: |
           git checkout "$(git describe --tags --abbrev=0)"
           # this workflow's scripts as on main (the release may predate them)
-          git checkout "$GITHUB_SHA" -- .github/working-copy.sh .github/refresh-site.sh
+          git checkout "$GITHUB_SHA" -- .github/working-copy.sh .github/refresh-site.sh .github/actions
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
 
+      - name: The Postgres image
+        id: image
+        uses: ./.github/actions/postgres-image
       - name: Postgres for the copy
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
         run: |
-          # pull first, a few tries: a dropped connection to the registry failed a run (2026-12-19)
-          for i in 1 2 3; do docker pull -q public.ecr.aws/docker/library/postgres:17 && break; [ $i -lt 3 ] || exit 1; sleep 10; done
           # a throwaway database: no need to survive a crash, so fast writes
           docker run -d --name db -p 5432:5432 -e POSTGRES_PASSWORD=postgres \
-            -v "$PWD:/work" public.ecr.aws/docker/library/postgres:17 \
+            -v "$PWD:/work" "$IMAGE" \
             -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
             -c shared_buffers=2GB -c work_mem=64MB -c maintenance_work_mem=512MB -c jit=off
           # over TCP: the image's first start runs a temporary server on the socket only to

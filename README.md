@@ -12,7 +12,7 @@ site reads it through the Supabase Data API, which exposes only the `api` schema
 |---|---|---|
 | `release.yml` | a release published on GitHub | `alembic upgrade head` on production with the release's code, the site refreshed, then an update run |
 | `update.yml` | every 15 minutes, nightly (02:40 UTC: full rating, records if results changed) and Monday nights (03:10 UTC: full sync, comparison with production), started by a Cloudflare Worker (`cloudflare/`); or by hand | with the latest release's code, on a working copy: `python -m ajr.sync` → `python -m ajr.rating` → `python -m ajr.records --if-changed` → `python -m ajr.publish publish` → `check`; an issue when the nightly checks corrected something |
-| `alert.yml` | a run of the above failed | opens (or comments on) an issue "<workflow> is failing"; the next success closes it |
+| `alert.yml` | a run of the above failed | opens (or comments on) an issue "<workflow> is failing", for a 15-minute update run only after two failures in a row; the next success closes it |
 | `backup.yml` | Mondays | dump of `country`, `competition`, `athlete`, `contest` as a workflow artifact, kept 90 days |
 | `tests.yml` | pull requests, pushes to `main` | ruff, pytest against Postgres 17 |
 
